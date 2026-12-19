@@ -1,0 +1,53 @@
+/* tokens.css: the only place raw values live. Fill from ref.json + the image (references/tokens.md).
+ * Values below are neutral defaults; replace every one you can measure. */
+:root {
+  /* colour */
+  --color-bg: #ffffff;
+  --color-surface: #f4f3ef;
+  --color-text: #111111;
+  --color-muted: #5f5f5f;
+  --color-line: #e4e2dc;
+  --color-accent: #e8641b;
+  --color-accent-hover: #d25713;
+  --color-on-accent: #ffffff;
+  --color-inverse-bg: #0d0b09;
+  --color-inverse-text: #f6f3ee;
+  --color-focus: #2b6cff;
+
+  /* type */
+  --font-display: "Instrument Serif", Georgia, serif;
+  --font-body: "Inter", system-ui, sans-serif;
+  --weight-display: 400;
+  --tracking-display: -0.01em;
+  --text-display: 4.5rem;  /* 72 */
+  --text-h2: 3rem;         /* 48 */
+  --text-h3: 1.375rem;     /* 22 */
+  --text-lead: 1.125rem;   /* 18 */
+  --text-body: 1rem;       /* 16 */
+  --text-small: 0.875rem;  /* 14 */
+
+  /* space and layout */
+  --container: 96.875rem;  /* 1550 */
+  --gutter: 11.5rem;       /* (1920 - 1550) / 2 */
+  --section-y: 8rem;
+  --gap-cards: 1.5rem;
+  --stack: 1.5rem;         /* heading -> text */
+
+  /* shape */
+  --radius-card: 0.75rem;
+  --radius-button: 0.5rem;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.06);
+
+  /* motion */
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 160ms;
+  --dur-slow: 700ms;
+}
+@media (max-width: 1600px) { :root { --gutter: 4rem; --text-display: 4rem; } }
+@media (max-width: 1440px) { :root { --text-display: 3.5rem; --text-h2: 2.75rem; --section-y: 7rem; } }
+@media (max-width: 1280px) { :root { --gutter: 3rem; } }
+@media (max-width: 1024px) { :root { --gutter: 2rem; --text-display: 3rem; --text-h2: 2.5rem; --section-y: 6rem; } }
+@media (max-width: 768px)  { :root { --text-display: 2.75rem; --text-h2: 2.25rem; --section-y: 5rem; --gap-cards: 1rem; } }
+@media (max-width: 480px)  { :root { --gutter: 1.25rem; --text-display: 2.5rem; --text-h2: 2rem; --text-h3: 1.25rem; --text-lead: 1rem; --section-y: 4rem; } }
+@media (max-width: 360px)  { :root { --gutter: 1rem; --text-display: 2.25rem; } }

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Page title</title>
+  <meta name="description" content="One sentence about the page.">
+  <link rel="icon" href="data:,">
+  <!-- Fonts: replace with the families from page.plan.md -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="page.css">
+  <script src="atelier.js" defer></script>
+</head>
+<body>
+  <a class="srOnly" href="#main">Skip to content</a>
+  <header class="siteHeader">
+    <div class="container headerInner">
+      <a class="logo" href="/" aria-label="Home"><!-- logo --></a>
+      <nav class="headerNav" aria-label="Main"><ul><li><a href="#">Link</a></li></ul></nav>
+      <div class="headerActions"><a class="btn btnPrimary btnSmall" href="#">Action</a></div>
+      <button class="menuButton" type="button" data-menu aria-controls="menu" aria-expanded="false" aria-label="Menu"><!-- icon --></button>
+    </div>
+    <div class="menuPanel" id="menu"><!-- same links, large --></div>
+  </header>
+  <main id="main">
+    <section class="section example" aria-labelledby="example-title">
+      <div class="container">
+        <h2 class="h2" id="example-title" data-reveal>Section heading</h2>
+        <div class="swipeWrap">
+          <div class="swipe" data-swipe>
+            <article class="card">…</article><article class="card">…</article><article class="card">…</article>
+          </div>
+          <div class="dots" data-dots></div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="siteFooter"><div class="container">…</div></footer>
+</body>
+</html>

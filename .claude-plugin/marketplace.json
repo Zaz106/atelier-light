@@ -1,0 +1,11 @@
+{
+  "name": "atelier-lite",
+  "owner": { "name": "Zaz106" },
+  "plugins": [
+    {
+      "name": "atelier-lite",
+      "source": "./",
+      "description": "Image or Figma link to a responsive page, checked with Playwright at 8 screen sizes."
+    }
+  ]
+}
