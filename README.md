@@ -26,6 +26,11 @@ Pro is $5 on Agensi and SkillHQ.
 
 ## Install
 
+**Any agent (skills CLI):**
+```
+npx skills add Zaz106/atelier-light
+```
+
 **Claude Code (plugin):**
 ```
 /plugin marketplace add Zaz106/atelier-light
