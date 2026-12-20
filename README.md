@@ -1,3 +1,5 @@
+![Atelier: one image in, the same page out](docs/banner.png)
+
 # Atelier Lite
 
 A free Claude skill that recreates a web page **exactly as shown** in one image or Figma link. It writes responsive HTML/CSS that fits your project, then checks the page with Playwright at 8 screen sizes before handing it over.
@@ -6,6 +8,14 @@ A free Claude skill that recreates a web page **exactly as shown** in one image 
 you:    [drop landing-page.png] build this
 agent:  reads your project → reads the image → builds → verify loop at 8 sizes → report
 ```
+
+## With and without the skill
+
+Same image, same agent, one prompt each. The middle column had Atelier; the right one didn't.
+
+![Reference, with Atelier, without Atelier: SaaS landing page](docs/compare-saas.webp)
+
+![Reference, with Atelier, without Atelier: health education site](docs/compare-health.webp)
 
 ## What's in Lite
 
@@ -22,7 +32,7 @@ Pro adds the tools that make a build match its reference:
 - **`assets.mjs`** finds real photos (Pexels, Unsplash, Wikimedia), real customer logos, social icons and fonts. It crops them, compresses them to WebP with srcset, and credits every one.
 - **`measure.mjs`** reads the reference's real gaps, edges and column widths, and sets type sizes from line widths (`--fit`), so headings come out as big as the design's.
 
-Pro is $5 on Agensi and SkillHQ.
+Pro is $5 on Agensi.
 
 ## Install
 
