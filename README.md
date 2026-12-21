@@ -38,7 +38,7 @@ Pro adds the tools that make a build match its reference. This planner landing p
 - **`assets.mjs`** finds real photos (Pexels, Unsplash, Wikimedia), real customer logos, social icons and fonts. It crops them, compresses them to WebP with srcset, and credits every one.
 - **`measure.mjs`** reads the reference's real gaps, edges and column widths, and sets type sizes from line widths (`--fit`), so headings come out as big as the design's.
 
-Pro is $5 on Agensi.
+**[Get Atelier Pro on Agensi](https://www.agensi.io/skills/atelier-screenshot-to-website)** ($5).
 
 ## Install
 
