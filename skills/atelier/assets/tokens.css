@@ -38,11 +38,19 @@
   --radius-button: 0.5rem;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.06);
 
-  /* motion */
-  --ease: cubic-bezier(0.2, 0, 0, 1);
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --dur-fast: 160ms;
-  --dur-slow: 700ms;
+  /* motion: the crisp profile (references/motion.md). Pick one profile per site with
+     <html data-motion="calm|crisp|lively">; the overrides are at the end of this file. */
+  --ease: cubic-bezier(0.2, 0, 0, 1);          /* changes in place: hover, tabs, accordions */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);   /* arriving: reveals, load-in, menus opening */
+  --ease-in: cubic-bezier(0.3, 0, 1, 1);       /* leaving: menus closing (at 0.75x the duration) */
+  --ease-move: cubic-bezier(0.65, 0, 0.35, 1); /* travelling across the screen: slider steps */
+  --dur-fast: 160ms;   /* hover, press, colour */
+  --dur-base: 260ms;   /* menus, dropdowns, accordions, tabs */
+  --dur-slow: 700ms;   /* reveals, load-in */
+  --rise: 1rem;        /* how far content travels as it reveals */
+  --stagger: 70ms;     /* between siblings; 4 steps at most */
+  --lift: -0.25rem;    /* card hover */
+  --zoom: 1.04;        /* image hover */
 }
 @media (max-width: 1600px) { :root { --gutter: 4rem; --text-display: 4rem; } }
 @media (max-width: 1440px) { :root { --text-display: 3.5rem; --text-h2: 2.75rem; --section-y: 7rem; } }
@@ -51,3 +59,7 @@
 @media (max-width: 768px)  { :root { --text-display: 2.75rem; --text-h2: 2.25rem; --section-y: 5rem; --gap-cards: 1rem; } }
 @media (max-width: 480px)  { :root { --gutter: 1.25rem; --text-display: 2.5rem; --text-h2: 2rem; --text-h3: 1.25rem; --text-lead: 1rem; --section-y: 4rem; } }
 @media (max-width: 360px)  { :root { --gutter: 1rem; --text-display: 2.25rem; } }
+
+/* Motion profiles: one per site, read from the reference (references/motion.md). */
+[data-motion="calm"] { --ease-out: cubic-bezier(0.22, 1, 0.36, 1); --dur-fast: 200ms; --dur-base: 360ms; --dur-slow: 1000ms; --rise: 1.5rem; --stagger: 100ms; --lift: 0rem; --zoom: 1.03; }
+[data-motion="lively"] { --dur-fast: 140ms; --dur-base: 240ms; --dur-slow: 560ms; --rise: 1.25rem; --stagger: 50ms; --lift: -0.375rem; --zoom: 1.05; --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1); }

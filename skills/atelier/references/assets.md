@@ -9,9 +9,11 @@ Order for every asset: **1 what the user gave → 2 what the site already has �
 1. Describe what the reference shows in 4–8 words: subject, setting, light, mood ("man in dark sweater at laptop, warm dim office").
 2. `node scripts/assets.mjs image "<description>" --orientation landscape` searches Pexels and Unsplash (with `PEXELS_API_KEY` / `UNSPLASH_ACCESS_KEY`), then keyless Openverse and Wikimedia Commons, and writes `candidates.png`.
    If it prints NONE (no keys, rate limits): use your web search, e.g. `<description> site:pexels.com`, take the number at the end of each `pexels.com/photo/...-<id>/` URL, and run `assets.mjs sheet pexels:<id> pexels:<id> ...` (also `commons:<File.jpg>` or plain URLs).
-3. Open `candidates.png` once (`sheet` also takes your own `img/*.webp` files: use it to check crops before building). It shows the real aspect ratio. Pick on: subject and pose, light and colour, orientation, room for text where the reference puts text.
+3. Open `candidates.png` once (`sheet` also takes your own `img/*.webp` files: use it to check crops before building). It shows the real aspect ratio. Pick on: subject and pose, **light and mood** (overcast vs golden hour, muted vs saturated: a right subject in the wrong light reads as off), orientation, room for text where the reference puts text. Close the last gap with a light CSS filter (`saturate`, `brightness`) on the image, not a heavier scrim.
 4. `node scripts/assets.mjs pick <n> --to img/hero.webp --width 2560 --aspect 16/10 --focus 0.6,0.45` → WebP plus a half-size `-1x` copy and a `CREDITS.md` line. Widths: hero 2560, half-width figures 1600, cards 900–1200, avatars 160.
 5. Use the printed `srcset`. Hero: `fetchpriority="high"`, never lazy. Everything else: `loading="lazy" decoding="async"`, width and height set.
+
+**Figma input: the file is the source.** Its illustrations, icons, logos and photos are the real assets: export them (`download_assets`: SVG for vector art, the raw image fills for photos, PNG at 2x for flattened art) instead of searching for look-alikes. Mark exported illustrations `data-art` on the `<img>` so verify knows they're the design's own art, not drawn stand-ins (and that a crop by their card is intended). The Figma Starter plan caps MCP calls: pull one `get_design_context` per section and one `download_assets` per section node (it returns every raw image and SVG under it), not one call per image.
 
 Abstract backgrounds (gradients, glows) that are clearly CSS in the reference stay CSS. Product UI stays HTML (patterns.md). Everything photographic is a real photo.
 
@@ -25,7 +27,7 @@ Abstract backgrounds (gradients, glows) that are clearly CSS in the reference st
 ## Fonts
 
 1. Identify the real families. Known brand: web search "<brand> font" or fetch its site and read `font-family` / `@font-face`. Otherwise judge by shape (contrast, x-height, terminals, width).
-2. Free (Google Fonts, Fontshare): use that exact family. Paid: the closest free match by shape. **One or two families**, three to four weights in total. A text wordmark may use a third face for the logo only (verify counts families on text, so keep it to the logo element). Then fit sizes from line widths (tokens.md).
+2. Free (Google Fonts, Fontshare): use that exact family. Paid: the closest free match by shape. A substitute with a bigger x-height reads larger at the same size: size buttons, nav and labels to the reference's **box** (measured width and height), and drop the font size until the label fits it. **One or two families**, three to four weights in total. A text wordmark may use a third face for the logo only (verify counts families on text, so keep it to the logo element). Then fit sizes from line widths (tokens.md).
 3. Self-host: `node scripts/assets.mjs font "Geist" --weights 400,500` → `fonts/*.woff2` + `fonts/fonts.css`; preload the display face.
 4. Never reach for the usual AI defaults (Inter, Instrument Serif, Playfair Display, Fraunces, Space Grotesk, Poppins, DM Sans) unless the reference really uses them.
 

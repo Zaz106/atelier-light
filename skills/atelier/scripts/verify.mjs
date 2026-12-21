@@ -11,11 +11,19 @@
  *   compare.png    reference | build at the reference's width, section lines drawn (with --ref)
  *   WxH.png        full-page shot per size (open one only when report.md points at it)
  *   menu-WxH.png   the mobile menu opened, at the smallest size with a menu button
+ * Behaviours (loops, tickers, autoplay tabs, count-ups, sequences) run once with motion on at the
+ * widest size; --plan (default .atelier/page.plan.md) behaviour: lines must name attributes on the page.
+ * Motion (motion.mjs): first screen visible at once, one reveal style, no overdone hovers or transitions.
+ * With --ref, match.mjs scores each section's pixels against the reference and measures boxes:
+ *   match-NN.png   reference | build close-ups of the weakest sections, differing cells tinted
+ *   match.json     per-section scores, regions and box sizes
  * Exit 1 when any FAIL. Warnings don't fail the run but should be fixed or explained.
  */
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs, launch, serve, parseSizes, SIZE_SETS, workbench, bufToDataUrl, dataUrl, fromDataUrl } from "./lib.mjs";
+import { MATCH_FN, COLLECT_FN } from "./match.mjs";
+import { checkMotion } from "./motion.mjs";
 
 const args = parseArgs();
 if (!args.page) {
@@ -29,6 +37,7 @@ const sectionSel = args.sections || "body > header, main > section, main > *, bo
 const server = await serve(args.page);
 const url = server.url;
 const designW = parseInt(args["design-width"] || "1920", 10);
+const MATCH_WARN = parseInt(args["match-warn"] || "85", 10); // per-section visual match bar, % (15 lower for low-res refs)
 
 const browser = await launch();
 const results = [];
@@ -131,11 +140,11 @@ for (const [w, h] of sizes) {
       const h2max = h2s.length ? Math.max(...h2s.map(px)) : 0;
       if (h1s.length === 1) {
         const h1 = px(h1s[0]);
-        if (w >= 1440 && h1 < body * 3.5) warns.push(`timid type: h1 ${h1}px is ${(h1 / body).toFixed(1)}x body (want >= 3.5x at desktop): check it against the reference with measure.mjs --fit`);
+        if (w >= 1440 && h1 < body * 3.5) warns.push(`timid type: h1 ${h1}px is ${(h1 / body).toFixed(2)}x body (want >= 3.5x at desktop): check it against the reference with measure.mjs --fit`);
         if (w > 360 && w <= 480 && h1 < 40) warns.push(`timid type: h1 ${h1}px on a phone (want >= 40px; let it run more lines)`);
       }
       if (h2max) {
-        if (w >= 1440 && h2max < body * 2.75) warns.push(`timid type: largest h2 ${h2max}px is ${(h2max / body).toFixed(1)}x body (want >= 2.75x at desktop)`);
+        if (w >= 1440 && h2max < body * 2.75) warns.push(`timid type: largest h2 ${h2max}px is ${(h2max / body).toFixed(2)}x body (want >= 2.75x at desktop)`);
         if (w > 360 && w <= 480 && h2max < 32) warns.push(`timid type: largest h2 ${h2max}px on a phone (want >= 32px)`);
       }
     }
@@ -149,7 +158,7 @@ for (const [w, h] of sizes) {
     // 6. Card rows: 3+ similar siblings side by side.
     const groups = [];
     for (const p of all) {
-      if (!vis(p) || p.closest("header nav, footer")) continue;
+      if (!vis(p) || p.closest("header nav, footer, [data-loop], [data-ticker]")) continue;
       const kids = [...p.children].filter(vis);
       if (kids.length < 3) continue;
       const key = (k) => k.tagName + "|" + (typeof k.className === "string" ? k.className.split(/\s+/)[0] : "");
@@ -175,7 +184,12 @@ for (const [w, h] of sizes) {
           const wrap = g.p.parentElement;
           const dots = (wrap && wrap.querySelector("[data-dots]")) || g.p.parentElement?.parentElement?.querySelector("[data-dots]");
           if (!dots) fails.push(`swipe row without dots: ${g.label}`);
-          else if (Math.abs(parseFloat(getComputedStyle(dots).columnGap) - 8) > 0.5) warns.push(`dots gap ${getComputedStyle(dots).columnGap} (want 0.5rem): ${g.label}`);
+          else {
+            // The gap you see, dot edge to dot edge: padded 24px buttons around 8px dots read as ~24px apart.
+            const ink = [...dots.children].slice(0, 3).map((d) => { const r = d.getBoundingClientRect(), a = getComputedStyle(d, "::before"); const iw = a.content !== "none" && parseFloat(a.width) ? parseFloat(a.width) : r.width; return { l: r.left + (r.width - iw) / 2, r: r.left + (r.width + iw) / 2 }; });
+            const seen = ink.length > 1 ? Math.min(...ink.slice(1).map((d, i) => d.l - ink[i].r)) : 8;
+            if (Math.abs(seen - 8) > 1.5) warns.push(`dots ${Math.round(seen)}px apart edge to edge (want 0.5rem: size the buttons to the dot, widen the tap area with ::after): ${g.label}`);
+          }
           if (first.width < w * (w <= 480 ? 0.6 : 0.3)) fails.push(`swipe cards are only ${Math.round(first.width)}px wide at ${w}: a later rule or nested padding shrinks them (aim 80-88% of the screen): ${g.label}`);
           if (first.width > w * 0.92) warns.push(`swipe cards are ${Math.round(first.width)}px wide: next card must peek (aim 80-88% of the screen): ${g.label}`);
           if (pad < 8) warns.push(`swipe row has no inline padding: first card should start on the page gutter: ${g.label}`);
@@ -191,8 +205,24 @@ for (const [w, h] of sizes) {
       const controls = wrap.querySelector("[data-prev], [data-next]");
       if (!controls && !e.hasAttribute("data-drag")) fails.push(`row overflows at ${w}px but has no drag or arrows: ${label(e)} (add data-drag and prev/next buttons)`);
     }
+    // 6b2. A still row that is cut off: cards clipped by an overflow-hidden box with nothing that
+    //      moves them is the commonest miss (behaviours.md). A cut row is a carousel or a loop.
+    for (const box of all) {
+      if (!vis(box) || box === document.body) continue;
+      const ox = getComputedStyle(box).overflowX;
+      if (!["hidden", "clip"].includes(ox) || box.matches("[data-loop], [data-ticker], [data-swipe]") || box.querySelector("[data-loop], [data-ticker], [data-swipe]") || box.closest("[data-loop], [data-ticker], [data-swipe]")) continue;
+      const b = box.getBoundingClientRect();
+      if (b.width < 300) continue;
+      const cut = [...box.querySelectorAll(":scope > *, :scope > * > *")].filter((k) => {
+        if (!vis(k) || k.matches("[data-art]")) return false;
+        const r = k.getBoundingClientRect();
+        return r.width >= 120 && r.height >= 120 && r.width < b.width * 0.95 && (r.right > b.right + 16 || r.left < b.left - 16);
+      });
+      if (cut.length) fails.push(`cards cut off by ${label(box)} but nothing moves them: a cut row is a slider or a loop (references/behaviours.md): ${cut.slice(0, 2).map(label).join(", ")}`);
+    }
+    // 6b3. Self-moving content must stand still in reduced motion (checked again after a wait below).
     // 6c. Placeholders and drawn stand-ins.
-    const ph = [...document.querySelectorAll("[data-placeholder], img[src$='.svg']:not([src*='logo']):not([data-icon])")].filter(vis).filter((e) => e.matches("[data-placeholder]") || e.getBoundingClientRect().width > 200);
+    const ph = [...document.querySelectorAll("[data-placeholder], img[src$='.svg']:not([src*='logo']):not([data-icon]):not([data-art])")].filter(vis).filter((e) => e.matches("[data-placeholder]") || e.getBoundingClientRect().width > 200);
     if (ph.length) fails.push(`${ph.length} placeholder/drawn images left (${ph.slice(0, 3).map((e) => e.getAttribute("src") || label(e)).join(", ")}): use real assets (references/assets.md)`);
     // 6d. Spacing on the 4px grid (margins, paddings, gaps of visible blocks, in CSS px at this size).
     // Only where 1rem = 16px (at or below the design width), so scaled pages above it don't false-alarm.
@@ -235,17 +265,23 @@ for (const [w, h] of sizes) {
     // 10. Interactive basics.
     const unnamed = [...document.querySelectorAll("button, a[href]")].filter((e) => vis(e) && !e.textContent.trim() && !e.getAttribute("aria-label") && !e.querySelector("img[alt]:not([alt=''])") && !e.getAttribute("title"));
     if (unnamed.length) fails.push(`buttons/links without a name: ${unnamed.slice(0, 3).map(label).join(", ")}`);
-    const menuBtn = [...document.querySelectorAll("header button[aria-expanded]")].find(vis);
+    const menuBtn = [...document.querySelectorAll("header button[data-menu], header button[aria-expanded]")].find(vis);
     return { fails: [...new Set(fails)], warns: [...new Set(warns)], height: document.documentElement.scrollHeight, hasMenu: !!menuBtn };
   }, { w, h, designW });
 
+  // Reduced motion: loops and tickers must not move on their own.
+  {
+    const pos = () => page.evaluate(() => [...document.querySelectorAll("[data-loop] > *, [data-ticker] > *")].map((t) => getComputedStyle(t).transform));
+    const a = await pos(); await page.waitForTimeout(700); const b = await pos();
+    if (a.some((t, i) => t !== b[i])) r.fails.push("a loop or ticker moves on its own with prefers-reduced-motion: atelier.js stops them; custom code must check the media query");
+  }
   const buf = await page.screenshot({ fullPage: true });
   writeFileSync(join(out, `${w}x${h}.png`), buf);
   shots.push({ w, h, buf });
 
   // Mobile menu: open it, check it shows, Escape closes it.
   if (r.hasMenu && w <= 1024) {
-    const btn = page.locator("header button[aria-expanded]").first();
+    const btn = page.locator("header button[data-menu]:visible, header button[aria-expanded]:visible").first();
     await btn.click().catch(() => {});
     await page.waitForTimeout(400);
     const open = await btn.getAttribute("aria-expanded");
@@ -261,6 +297,92 @@ for (const [w, h] of sizes) {
   results.push({ w, h, ...r });
   await ctx.close();
 }
+
+// Behaviours (references/behaviours.md): run each once with motion on, at the widest size.
+const behaviour = [];
+{
+  const [bw, bh] = sizes.reduce((a, b) => (b[0] > a[0] ? b : a));
+  const ctx = await browser.newContext({ viewport: { width: bw, height: bh }, reducedMotion: "no-preference" });
+  const page = await ctx.newPage();
+  await page.goto(url, { waitUntil: "networkidle" }).catch(() => {});
+  await page.evaluate(() => document.fonts && document.fonts.ready).catch(() => {});
+  const note = (ok, msg) => behaviour.push(`${ok ? "ok  " : "FAIL"} ${msg}`);
+  const count = await page.evaluate(() => ({
+    loops: document.querySelectorAll("[data-loop]").length, tickers: document.querySelectorAll("[data-ticker]:not([data-clone] *)").length,
+    counts: document.querySelectorAll("[data-count]:not([data-clone] *)").length, seqs: document.querySelectorAll("[data-sequence]:not([data-clone] *)").length,
+    tabs: document.querySelectorAll("[data-tabs][data-autoplay]").length, scrubs: document.querySelectorAll("[data-scrub]").length,
+  }));
+  const into = (sel, i) => page.evaluate(({ sel, i }) => { const e = document.querySelectorAll(sel)[i]; e.scrollIntoView({ block: "center" }); }, { sel, i });
+  for (let i = 0; i < count.loops; i++) {
+    await into("[data-loop]", i);
+    await page.waitForTimeout(300);
+    const st = () => page.evaluate((i) => {
+      const vp = document.querySelectorAll("[data-loop]")[i], tr = vp.firstElementChild;
+      const v = vp.getBoundingClientRect(), t = tr.getBoundingClientRect();
+      const name = [...vp.classList].find((c) => c !== "loop") || "loop";
+      return { name, x: t.left, covers: t.left <= v.left + 1 && t.right >= v.right - 1, speed: parseFloat(vp.dataset.speed || "0"), auto: +(vp.dataset.autoplay || 0), clones: tr.querySelectorAll("[data-clone]").length, hiddenClones: tr.querySelectorAll("[data-clone][aria-hidden=true]").length, next: !!(vp.closest(".swipeWrap") || vp.parentElement).querySelector("[data-next]") };
+    }, i);
+    const a = await st();
+    if (!a.clones) { note(false, `loop .${a.name}: no clones, so it can't be seamless (is atelier.js loaded?)`); continue; }
+    if (a.clones !== a.hiddenClones) note(false, `loop .${a.name}: clones must be aria-hidden`);
+    if (a.speed) {
+      await page.waitForTimeout(900);
+      const b = await st();
+      note(Math.abs(b.x - a.x) > 5, `loop .${a.name} drifts (${Math.round(Math.abs(b.x - a.x))}px in 0.9s)`);
+      note(a.covers && b.covers, `loop .${a.name} has no gap at the ends`);
+    }
+    if (a.next) {
+      const wrapSel = await page.evaluate((i) => { const vp = document.querySelectorAll("[data-loop]")[i]; const n = (vp.closest(".swipeWrap") || vp.parentElement).querySelector("[data-next]"); n.setAttribute("data-verify-next", i); return `[data-verify-next="${i}"]`; }, i);
+      const n0 = await page.evaluate((i) => document.querySelectorAll("[data-loop]")[i].firstElementChild.querySelectorAll(":scope > :not([data-clone])").length, i);
+      for (let k = 0; k <= n0; k++) { await page.click(wrapSel).catch(() => {}); await page.waitForTimeout(700); }
+      const c = await st();
+      const dis = await page.$eval(wrapSel, (b) => b.disabled).catch(() => true);
+      note(!dis && c.covers, `loop .${a.name}: next goes round past the last card without a gap (${n0 + 1} clicks)`);
+    }
+  }
+  for (let i = 0; i < count.tickers; i++) {
+    await into("[data-ticker]:not([data-clone] *)", i);
+    const act = () => page.evaluate((i) => { const l = document.querySelectorAll("[data-ticker]:not([data-clone] *)")[i].firstElementChild; return [...l.children].findIndex((c) => c.classList.contains("isActive")); }, i);
+    const a = await act();
+    await page.waitForTimeout(parseInt(await page.evaluate((i) => document.querySelectorAll("[data-ticker]:not([data-clone] *)")[i].dataset.interval || "2400", i), 10) + 1200);
+    const b = await act();
+    note(a >= 0 && b >= 0 && a !== b, `ticker ${i + 1} steps (active ${a} → ${b})`);
+  }
+  for (let i = 0; i < count.tabs; i++) {
+    await into("[data-tabs][data-autoplay]", i);
+    const sel = () => page.evaluate((i) => [...document.querySelectorAll("[data-tabs][data-autoplay]")[i].querySelectorAll("[role=tab]")].findIndex((t) => t.getAttribute("aria-selected") === "true"), i);
+    const a = await sel();
+    await page.waitForTimeout(parseInt(await page.evaluate((i) => document.querySelectorAll("[data-tabs][data-autoplay]")[i].dataset.autoplay, i), 10) + 1000);
+    note(a !== (await sel()), `autoplay tabs ${i + 1} advance`);
+  }
+  for (let i = 0; i < count.counts; i++) {
+    const want = await page.evaluate((i) => document.querySelectorAll("[data-count]:not([data-clone] *)")[i].textContent, i);
+    await into("[data-count]:not([data-clone] *)", i);
+    await page.waitForTimeout(2200);
+    const got = await page.evaluate((i) => document.querySelectorAll("[data-count]:not([data-clone] *)")[i].textContent, i);
+    if (got !== want) note(false, `count-up ${i + 1} ends on "${got}", not "${want}"`);
+  }
+  if (count.counts) note(!behaviour.some((l) => l.includes("count-up")), `${count.counts} count-ups end on their HTML value`);
+  for (let i = 0; i < count.seqs; i++) {
+    await into("[data-sequence]:not([data-clone] *)", i);
+    const n = await page.evaluate((i) => { const b = document.querySelectorAll("[data-sequence]:not([data-clone] *)")[i]; return b.children.length * parseInt(b.dataset.step || "900", 10) + 1200; }, i);
+    await page.waitForTimeout(n);
+    const ok = await page.evaluate((i) => [...document.querySelectorAll("[data-sequence]:not([data-clone] *)")[i].children].every((c) => +getComputedStyle(c).opacity > 0.9), i);
+    note(ok, `sequence ${i + 1} plays to its last frame (the reference)`);
+  }
+  // Plan coverage: every data-… named on a behaviour: line in page.plan.md must be on the page.
+  const planFile = args.plan || ".atelier/page.plan.md";
+  if (existsSync(planFile)) {
+    const attrs = [...new Set(readFileSync(planFile, "utf8").split("\n").filter((l) => /behaviou?r:/i.test(l)).flatMap((l) => l.match(/data-[a-z-]+/g) || []))];
+    for (const at of attrs) note(await page.evaluate((at) => !!document.querySelector(`[${at}]`), at), `plan names ${at}: on the page`);
+    if (!attrs.length) behaviour.push("warn page.plan.md has no behaviour: lines naming data-… attributes (references/behaviours.md)");
+  }
+  void count.scrubs;
+  await ctx.close();
+}
+
+// Motion (references/motion.md): quiet and consistent, checked with motion on at the widest size.
+const motion = await checkMotion(browser, url, sizes.reduce((a, b) => (b[0] > a[0] ? b : a)));
 
 // Contact sheet and reference compare, drawn on a canvas.
 const bench = await workbench(browser);
@@ -286,6 +408,7 @@ const contact = await bench.evaluate(async ({ shots, colW }) => {
 writeFileSync(join(out, "contact.png"), fromDataUrl(contact));
 
 let compareLines = [];
+let matchSummary = null;
 if (args.ref && existsSync(args.ref)) {
   // Compare at the size nearest the reference's design width (1920 by default).
   const refW = parseInt(args["design-width"] || "1920", 10);
@@ -293,6 +416,14 @@ if (args.ref && existsSync(args.ref)) {
   const ctx = await browser.newContext({ viewport: { width: shot.w, height: shot.h }, reducedMotion: "reduce" });
   const p = await ctx.newPage();
   await p.goto(url, { waitUntil: "networkidle" });
+  // Lay the page out at exactly the design width with no scrollbar, as a design frame is: a 1440
+  // frame vs 1425px of content skews every box, and a full-page shot drops the scrollbar anyway.
+  await p.addStyleTag({ content: "html { scrollbar-width: none !important; } ::-webkit-scrollbar { width: 0 !important; height: 0 !important; }" });
+  await p.evaluate(() => document.fonts && document.fonts.ready).catch(() => {});
+  await p.evaluate(() => document.querySelectorAll("img[loading=lazy]").forEach((i) => (i.loading = "eager")));
+  await p.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += innerHeight * 0.8) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 40)); } scrollTo(0, 0); });
+  await p.waitForLoadState("networkidle").catch(() => {});
+  await p.waitForTimeout(150);
   const secs = await p.$$eval(sectionSel, (els) => {
     const seen = new Set();
     const generic = /^(section|container|wrapper|block)$/i;
@@ -307,6 +438,8 @@ if (args.ref && existsSync(args.ref)) {
     // Drop overlays (a header sitting on the hero): anything mostly inside a taller neighbour.
     return list.filter((a) => !list.some((b) => b !== a && b.h > a.h && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > a.h * 0.5));
   });
+  const pageInfo = await p.evaluate(COLLECT_FN);
+  const matchBuf = await p.screenshot({ fullPage: true, clip: { x: 0, y: 0, width: shot.w, height: await p.evaluate(() => document.documentElement.scrollHeight) } });
   await ctx.close();
   const cmp = await bench.evaluate(async ({ ref, build, buildW, secs }) => {
     const [ri, bi] = await Promise.all([loadImg(ref), loadImg(build)]);
@@ -355,19 +488,40 @@ if (args.ref && existsSync(args.ref)) {
       g.fillStyle = "rgba(255,0,80,.85)"; g.fillRect(W + 16, 24 + y0, W, 1); g.fillRect(0, 24 + best.ry0, W, 1);
       g.font = "bold 10px sans-serif"; g.fillText(String(idx + 1), W + 18, 24 + y0 + 11); g.fillText(String(idx + 1), 2, 24 + best.ry0 + 11);
       const ca = avg(BS, y0, y0 + L), cb = avg(RS, best.ry0, best.ry0 + best.RL);
-      rows.push({ name: s.name, buildH: Math.round(s.h), refH: Math.round(best.RL / k), sim: Math.round(100 * score(y0, L, best.ry0, best.RL)), tone: Math.round(Math.hypot(ca[0] - cb[0], ca[1] - cb[1], ca[2] - cb[2])) });
+      rows.push({ name: s.name, y: s.y, h: s.h, ry0f: best.ry0 / rh, RLf: best.RL / rh, buildH: Math.round(s.h), refH: Math.round(best.RL / k), sim: Math.round(100 * score(y0, L, best.ry0, best.RL)), tone: Math.round(Math.hypot(ca[0] - cb[0], ca[1] - cb[1], ca[2] - cb[2])) });
     });
-    return { url: c.toDataURL("image/png"), rows, heightRatio: +(bh / rh).toFixed(2) };
-  }, { ref: dataUrl(args.ref), build: bufToDataUrl(shot.buf), buildW: shot.w, secs });
+    return { url: c.toDataURL("image/png"), rows, heightRatio: +(bh / rh).toFixed(2), W, bh };
+  }, { ref: dataUrl(args.ref), build: bufToDataUrl(matchBuf), buildW: shot.w, secs });
+  // Pixel match per section (match.mjs): structure score, where it differs, box sizes.
+  const refUrl = dataUrl(args.ref), buildUrl = bufToDataUrl(matchBuf);
+  const m = await bench.evaluate(MATCH_FN, { ref: refUrl, build: buildUrl, buildW: shot.w, secs: cmp.rows.map(({ name, y, h, ry0f, RLf }) => ({ name, y, h, ry0f, RLf })), ...pageInfo, maxW: 1200 });
+  cmp.rows.forEach((r, i) => { r.match = m.rows[i].score; r.regions = m.rows[i].regions; r.refH0 = r.refH; r.refH = m.rows[i].refH; });
+  const bar = m.lowRes ? MATCH_WARN - 15 : MATCH_WARN;
+  // Tint the cells that differ on the build side of compare.png.
+  cmp.url = await bench.evaluate(async ({ url, heat, W, bh }) => {
+    const im = await loadImg(url), c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight;
+    const g = c.getContext("2d"); g.drawImage(im, 0, 0); g.fillStyle = "rgba(255,0,80,.35)";
+    for (const h of heat) g.fillRect(W + 16 + h.x * W, 24 + h.y * bh, Math.max(1, h.s * W), Math.max(1, h.s * W));
+    return c.toDataURL("image/png");
+  }, { url: cmp.url, heat: m.heat, W: cmp.W, bh: cmp.bh });
   writeFileSync(join(out, "compare.png"), fromDataUrl(cmp.url));
+  if (process.env.ATELIER_DEBUG) writeFileSync(join(out, "match-build.png"), matchBuf);
+  writeFileSync(join(out, "match.json"), JSON.stringify({ rows: m.rows, boxes: m.boxes, moving: m.moving }, null, 1));
+  m.crops.forEach((c, i) => writeFileSync(join(out, `match-${String(i + 1).padStart(2, "0")}.png`), fromDataUrl(c.url)));
+  const offBoxes = m.boxes.filter((b) => b.w && (Math.abs(b.w / b.rw - 1) > 0.08 || Math.abs(b.h / b.rh - 1) > 0.08) && Math.max(Math.abs(b.w - b.rw), Math.abs(b.h - b.rh)) >= 4);
+  const okBoxes = m.boxes.filter((b) => b.w).length;
+  const scored = cmp.rows.filter((r) => r.match != null);
+  const pageMatch = Math.round(scored.reduce((a, r) => a + r.match * r.buildH, 0) / Math.max(1, scored.reduce((a, r) => a + r.buildH, 0)));
+  const lowSecs = scored.filter((r) => r.match < bar);
+  matchSummary = { moving: m.moving || [], pageMatch, offBoxes, okBoxes, crops: m.crops.length, rows: cmp.rows, bar, lowRes: m.lowRes, warnN: lowSecs.length + offBoxes.length };
   compareLines = [
     `## Compare at ${shot.w}px vs reference`,
     `page height vs reference: x${cmp.heightRatio} ${Math.abs(cmp.heightRatio - 1) > 0.08 ? "WARN (sections too tall/short, see compare.png)" : "ok"}`,
     "",
     "Section heights in build px; ref = the matching stretch of the reference at the same width.",
-    "| # | section | build | ref | ratio | similarity | tone Δ |",
+    "| # | section | build | ref | ratio | match | tone Δ |",
     "|---|---|---|---|---|---|---|",
-    ...cmp.rows.map((r, i) => { const q = r.buildH / Math.max(1, r.refH); return `| ${i + 1} | ${r.name} | ${r.buildH} | ${r.refH} | ${q.toFixed(2)}${q < 0.8 || q > 1.25 ? " ⚠" : ""} | ${r.sim}% | ${r.tone}${r.tone > 40 ? " ⚠" : ""} |`; }),
+    ...cmp.rows.map((r, i) => { const q = r.buildH / Math.max(1, r.refH); return `| ${i + 1} | ${r.name} | ${r.buildH} | ${r.refH} | ${q.toFixed(2)}${q < 0.92 || q > 1.08 ? " ⚠" : ""} | ${r.match == null ? "photo" : `${r.match}%${r.match < matchSummary.bar ? " ⚠" : ""}`} | ${r.tone}${r.tone > 40 ? " ⚠" : ""} |`; }),
     ...(() => {
       const qs = cmp.rows.map((r) => r.buildH / Math.max(1, r.refH)).sort((a, b) => a - b);
       const med = qs[Math.floor(qs.length / 2)];
@@ -376,23 +530,34 @@ if (args.ref && existsSync(args.ref)) {
       return ["", `Most sections are x${med.toFixed(2)} the reference. Either the reference was designed ~${guess}px wide (re-run with --design-width ${guess} --sizes ${guess}x900 to compare there) or vertical spacing is off by that factor across the page.`];
     })(),
     "",
-    "Similarity is a coarse colour/layout score at 480px, not a pixel match. Use it to find the section that drifts, then look at compare.png.",
+    "",
+    `Visual match: ${matchSummary.pageMatch}% for the page; the bar is ${matchSummary.bar}% per section${matchSummary.lowRes ? " (lowered: the reference is low-res, so text is mush in it)" : ""}. Match is pixel structure (SSIM on 16px cells, each may slide 2px, so height drift counts in the ratio column, not here). Photos are left out (stand-ins can't match); "photo" = too little else to score.`,
+    ...cmp.rows.filter((r) => r.match != null && r.match < matchSummary.bar && r.regions.length).flatMap((r) => [`- ${r.name} ${r.match}%: differs most at ${r.regions.map((g) => `${g.label || "?"} (x ${g.x}, y ${g.y} in the section, ${g.w}x${g.h})`).join("; ")}`]),
+    ...(matchSummary.moving.length ? [`Moving rows lined up with the reference's frame before scoring: ${matchSummary.moving.map((v) => `${v.label} (${v.section}) slid ${v.dx}px`).join("; ")}.`] : []),
+    ...(matchSummary.crops ? [`Close-ups of the ${matchSummary.crops} weakest section(s): match-01.png… (reference | build, differing cells tinted, off-size boxes outlined). Open them before changing code.`] : []),
+    "",
+    `### Boxes vs reference (${matchSummary.okBoxes} found in both, ${matchSummary.offBoxes.length} off by more than 8%${matchSummary.lowRes ? "; approximate, low-res reference" : ""})`,
+    "Each box's edges found in the reference by the same scan as in the build. Size the box to the reference (padding, min-height), not the font.",
+    ...(matchSummary.offBoxes.length ? ["| box | section | build | ref | x |", "|---|---|---|---|---|", ...matchSummary.offBoxes.slice(0, 12).map((b) => `| ${b.label} | ${b.section} | ${b.w}x${b.h} | ${b.bigger ? "≥" : ""}${b.axes.includes("w") ? b.rw : "?"}x${b.axes.includes("h") ? b.rh : "?"} | ${[b.axes.includes("w") ? `w x${(b.w / b.rw).toFixed(2)}` : "", b.axes.includes("h") ? `h x${(b.h / b.rh).toFixed(2)}` : "", b.dx ? `${b.dx > 0 ? "+" : ""}${b.dx}px across` : ""].filter(Boolean).join(", ")} |`)] : ["All boxes found in the reference are within 8% of its size."]),
   ];
 }
 await browser.close();
 server.close();
 
-const failN = results.reduce((n, r) => n + r.fails.length, 0);
-const warnN = results.reduce((n, r) => n + r.warns.length, 0);
+const failN = results.reduce((n, r) => n + r.fails.length, 0) + behaviour.filter((l) => l.startsWith("FAIL")).length;
+const warnN = results.reduce((n, r) => n + r.warns.length, 0) + motion.warns.length;
 // Copy the agent had to write (hidden tab panels, accordion answers): marked data-copy="draft".
 const draftN = /^https?:/.test(args.page) ? 0 : (readFileSync(args.page, "utf8").match(/data-copy="draft"/g) || []).length;
 const draftLines = draftN ? [`Draft copy: ${draftN} element(s) marked data-copy="draft" (states the reference doesn't show). List them in the report for the user to replace.`, ""] : [];
 const report = [
   `# verify ${args.page}`,
   `${failN ? "FAIL" : "PASS"}: ${failN} fail, ${warnN} warn across ${results.length} sizes. Look at contact.png${args.ref ? " and compare.png" : ""}.`,
+  ...(matchSummary ? [`Visual match ${matchSummary.pageMatch}%: ${matchSummary.warnN ? `${matchSummary.warnN} section(s)/box(es) below the bar, see "Compare" below and match-NN.png` : "every section at the bar, every box within 8%"}.`] : []),
   "",
   ...results.flatMap((r) => (r.fails.length || r.warns.length) ? [`## ${r.w}x${r.h} (${r.height}px tall)`, ...r.fails.map((f) => `- FAIL ${f}`), ...r.warns.map((x) => `- warn ${x}`), ""] : [`## ${r.w}x${r.h} ok`]),
   "",
+  ...(behaviour.length ? ["## Behaviours (motion on, widest size)", ...behaviour.map((l) => `- ${l}`), ""] : []),
+  "## Motion (motion on, widest size)", ...motion.warns.map((l) => `- warn ${l}`), ...motion.notes.map((l) => `- ${l}`), "",
   ...draftLines,
   ...compareLines,
 ];

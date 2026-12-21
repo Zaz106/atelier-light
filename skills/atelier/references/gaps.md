@@ -15,6 +15,7 @@ The skill recreates what it is given; it does not design. "Gaps" are only what a
 | Mobile and tablet layout | The plan's pattern per section (patterns.md, breakpoints.md). |
 | Mobile menu | Full-screen panel, same links as desktop, primary action last. |
 | Rows that overflow | Swipe, drag, arrows and dots (patterns.md): usable on touch and with a mouse. |
+| Motion and interaction | The behaviour the cues point to (behaviours.md): loops, tickers, sequences, count-ups, dropdowns. Items the loop reveals that the frame doesn't show (the 5th card) get draft copy and real photos. |
 | Form states | Inline success and error text, `aria-live="polite"`. |
 | Page cut off at the bottom | End with a footer in the same style; don't invent sections. |
 | Meta | `<title>`, description, `lang`, favicon, Open Graph title and description. |

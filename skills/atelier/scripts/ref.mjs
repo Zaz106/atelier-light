@@ -5,7 +5,8 @@
  *   node ref.mjs <image> [--out .atelier/ref] [--design-width 1920]
  *
  * Writes to --out:
- *   ref.json       size, scale to the design width, palette, section bands (y, height, background)
+ *   ref.json       size, scale to the design width, palette, section bands (y, height, background,
+ *                  edges: content cut by the left/right screen edge, a behaviour cue)
  *   overview.png   the reference, small, with numbered band lines: look at this first
  *   band-NN.png    each band, sized for reading (open only the one you are building)
  *   ref.png        the reference as PNG at its own size (verify.mjs compares against it)
@@ -81,6 +82,23 @@ const res = await page.evaluate(
       bands.push({ y, h, bg: hex(rows[Math.min(H - 1, y + Math.floor(h / 2))].bg) });
     }
 
+    // Edge cues for the behaviour pass (references/behaviours.md): does content run into the
+    // left/right screen edge? The band's own background is the commonest colour of its first and
+    // last rows (section padding). A band whose edge columns differ from it over much of their
+    // height has something cut by the screen edge: a loop, a bleeding slider or a full-bleed photo.
+    const q = (c) => (c[0] >> 4) << 8 | (c[1] >> 4) << 4 | (c[2] >> 4);
+    bands.forEach((b) => {
+      const pad = Math.max(1, Math.round(b.h * 0.04));
+      const cnt = new Map();
+      for (const yy of [b.y, b.y + b.h - pad]) for (let y = yy; y < yy + pad && y < H; y++) for (let x = 0; x < W; x += 3) { const k = q(px(x, y)); cnt.set(k, (cnt.get(k) || 0) + 1); }
+      const top = [...cnt.entries()].sort((a, c) => c[1] - a[1])[0][0];
+      const bgc = [((top >> 8) & 15) * 16 + 8, ((top >> 4) & 15) * 16 + 8, (top & 15) * 16 + 8];
+      const side = (xs) => { let hit = 0; for (let y = b.y; y < b.y + b.h; y++) if (xs.some((x) => dist(px(x, y), bgc) > 30)) hit++; return hit / b.h; };
+      const l = side([0, 1, 2]), r = side([W - 1, W - 2, W - 3]);
+      b.edges = l > 0.1 && r > 0.1 ? "both" : l > 0.1 ? "left" : r > 0.1 ? "right" : "none";
+      b.edgeShare = [+l.toFixed(2), +r.toFixed(2)];
+    });
+
     // Palette: 4-bit quantised histogram, merged by distance.
     const hist = new Map();
     const stepP = Math.max(1, Math.floor(Math.sqrt((W * H) / 250000)));
@@ -133,7 +151,7 @@ const res = await page.evaluate(
     return {
       width: W, height: H, scaleToDesign: +scale.toFixed(3), lowRes: W < 1000,
       designHeight: Math.round(H * scale),
-      bands: bands.map((b, i) => ({ n: i + 1, y: b.y, h: b.h, designY: Math.round(b.y * scale), designH: Math.round(b.h * scale), bg: b.bg })),
+      bands: bands.map((b, i) => ({ n: i + 1, y: b.y, h: b.h, designY: Math.round(b.y * scale), designH: Math.round(b.h * scale), bg: b.bg, edges: b.edges, edgeShare: b.edgeShare })),
       palette, accent: accent ? hex(accent.c) : null,
       overview: o.toDataURL("image/png"), crops, full: full.toDataURL("image/png"),
     };
@@ -155,6 +173,8 @@ const lines = [
   `accent ${meta.accent || "none found"}`,
   `palette ${meta.palette.slice(0, 8).map((p) => `${p.hex} ${p.share}%`).join("  ")}`,
   `bands (design px): ${meta.bands.map((b) => `${b.n}:${b.designY}+${b.designH} ${b.bg}`).join("  ")}`,
+  `edges (behaviour cues): ${meta.bands.filter((b) => b.edges !== "none").map((b) => `${b.n}:${b.edges}`).join("  ") || "none"}`,
+  meta.bands.some((b) => b.edges !== "none") ? "  content cut by the screen edge: a loop, a bleeding slider or a full-bleed photo. Decide each in the behaviour pass (references/behaviours.md)." : "",
   `wrote ${out}/overview.png, band-01..${String(meta.bands.length).padStart(2, "0")}.png, ref.json`,
 ].filter(Boolean);
 console.log(lines.join("\n"));

@@ -11,6 +11,9 @@ Reuse the project's component first. Otherwise build these, with every state, ev
 | Card | one link per card (the heading's link stretched with `::after { inset: 0 }`), not a link wrapping blocks; hover lift ≤ 2px or image zoom ≤ 1.04 |
 | Image | `<img alt width height loading="lazy" decoding="async">`; first hero image `fetchpriority="high"`, not lazy; `object-fit: cover` in a ratio box |
 | Swipe row | patterns.md; dots are buttons with `aria-label` "Slide n of N" and `aria-current` |
+| Loop / marquee | `.loop[data-loop] > .loopTrack`; clones aria-hidden + inert (atelier.js); pause on hover/focus; pause control; reduced motion still |
+| Ticker | `.ticker[data-ticker] > ul > li`; `.isActive` style; window height set in CSS |
+| Nav dropdown | `[data-dropdown] > button[aria-expanded][aria-controls] + [id]` panel; hover, click, Escape, click outside |
 | Tabs | `role=tablist/tab/tabpanel`, arrow keys move, only the active tab in the tab order |
 | Accordion / FAQ | `<details><summary>` or button + `aria-expanded` + region; animate height with `grid-template-rows: 0fr → 1fr` |
 | Form field | visible `<label>`, `autocomplete`, error text tied with `aria-describedby`, `:user-invalid` styles |

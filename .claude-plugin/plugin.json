@@ -1,7 +1,7 @@
 {
   "name": "atelier-lite",
   "description": "Recreate a page from a screenshot or Figma link as responsive code, checked with Playwright at 8 screen sizes. Free edition of Atelier.",
-  "version": "1.0.0",
+  "version": "2.1.1",
   "author": { "name": "Zaz106" },
   "repository": "https://github.com/Zaz106/atelier-light",
   "license": "MIT"

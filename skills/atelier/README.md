@@ -3,8 +3,9 @@
 The free edition of Atelier: one image or Figma link in, the same page out, as responsive HTML/CSS
 built in the context of your site and checked with Playwright at 8 screen sizes.
 
-Lite has the full workflow, all 11 reference guides (breakpoints, patterns, tokens, principles,
-components, motion), the base CSS/JS kit and the `verify.mjs` loop.
+Lite has the full workflow, all 12 reference guides (breakpoints, patterns, behaviours, tokens,
+principles, components, motion), the base CSS/JS kit with loops, marquees and tickers, the
+`verify.mjs` loop and the `match.mjs` visual match score.
 
 **Atelier Pro** adds the tools that make a build match its reference:
 - `assets.mjs`: finds real photos (Pexels, Unsplash, Wikimedia), customer logos, social icons and
@@ -15,7 +16,7 @@ components, motion), the base CSS/JS kit and the `verify.mjs` loop.
 ## Install
 
 ```
-mkdir -p ~/.claude/skills && unzip atelier-lite-v1.0.0.zip -d ~/.claude/skills/
+mkdir -p ~/.claude/skills && unzip atelier-lite-v2.1.1.zip -d ~/.claude/skills/
 ```
 
 Claude.ai / Claude desktop: Settings > Capabilities > Skills > Upload skill, and choose the zip.

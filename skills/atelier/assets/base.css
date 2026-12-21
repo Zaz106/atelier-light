@@ -36,7 +36,7 @@ p { text-wrap: pretty; }
 
 /* Buttons: two sizes only. */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.75rem; padding: 0 1.25rem; border-radius: var(--radius-button); font-size: var(--text-small); font-weight: 500; line-height: 1; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
-.btn:active { transform: translateY(1px); }
+.btn:active { transform: scale(0.98); }
 .btnPrimary { background: var(--color-accent); color: var(--color-on-accent); }
 .btnPrimary:hover { background: var(--color-accent-hover); }
 .btnSecondary { background: transparent; color: inherit; box-shadow: inset 0 0 0 1px currentColor; }
@@ -61,8 +61,10 @@ p { text-wrap: pretty; }
   .swipe > * { scroll-snap-align: center; }
   .swipe > :first-child { scroll-snap-align: start; }
   .swipe > :last-child { scroll-snap-align: end; }
-  .dots { display: flex; justify-content: center; gap: 0.5rem; margin-top: 1.25rem; }
-  .dots button { width: 1.5rem; height: 1.5rem; display: grid; place-items: center; }
+  .dots { display: flex; justify-content: center; align-items: center; gap: 0.5rem; margin-top: 1.25rem; }
+  /* The dot itself sets the button width, so the visible gap is exactly the 0.5rem flex gap; ::after widens the tap area into the gap without moving anything. */
+  .dots button { position: relative; display: flex; align-items: center; height: 1.5rem; }
+  .dots button::after { content: ""; position: absolute; inset: 0 -0.25rem; }
   .dots button::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 999px; background: currentColor; opacity: 0.25; transition: opacity var(--dur-fast) var(--ease), width var(--dur-fast) var(--ease); }
   .dots button[aria-current="true"]::before { opacity: 1; width: 1.25rem; }
 }
@@ -88,11 +90,87 @@ p { text-wrap: pretty; }
 /* Statement sections own the screen on desktop, size to content below 1025. */
 @media (min-width: 1025px) { .statement { min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; justify-content: space-between; } }
 
-/* Reveal on scroll: content is visible without JS; JS adds .reveal before first paint. */
-.reveal [data-reveal] { opacity: 0; transform: translateY(1rem); transition: opacity var(--dur-slow) var(--ease-out), transform var(--dur-slow) var(--ease-out); transition-delay: calc(var(--i, 0) * 70ms); }
-.reveal [data-reveal].isIn { opacity: 1; transform: none; }
+/* ---- Motion (references/motion.md): one profile, one reveal style, quiet hovers ---- */
+
+/* Reveal on scroll: content is visible without JS; JS adds .reveal and shows what is already on
+ * screen at once. One style per page: data-reveal (rise, the default), "fade" or "clip" (images). */
+.reveal [data-reveal] { opacity: 0; transform: translateY(var(--rise)); transition: opacity var(--dur-slow) var(--ease-out), transform var(--dur-slow) var(--ease-out), clip-path var(--dur-slow) var(--ease-out); transition-delay: calc(min(var(--i, 0), 4) * var(--stagger)); }
+.reveal [data-reveal="fade"] { transform: none; }
+.reveal [data-reveal="clip"] { opacity: 1; transform: none; clip-path: inset(0 0 100% 0); }
+.reveal [data-reveal].isIn { opacity: 1; transform: none; clip-path: inset(0); }
+
+/* Load-in: the hero's children arrive in order once, on load (CSS only, no JS needed).
+ * <div data-load> eyebrow, h1, lead, buttons, media </div>: 5 steps at most. */
+@keyframes atelierIn { from { opacity: 0; transform: translateY(calc(var(--rise) * 0.75)); } }
+@media (prefers-reduced-motion: no-preference) {
+  [data-load] > * { animation: atelierIn var(--dur-slow) var(--ease-out) both; animation-delay: calc(80ms + min(var(--i, 0), 4) * var(--stagger)); }
+  [data-load] > :nth-child(2) { --i: 1; } [data-load] > :nth-child(3) { --i: 2; } [data-load] > :nth-child(4) { --i: 3; } [data-load] > :nth-child(n + 5) { --i: 4; }
+}
+
+/* Hover: pointer devices only. Cards lift, images zoom inside their frame, arrows nudge. */
+@media (hover: hover) and (pointer: fine) {
+  [data-hover~="lift"] { transition: transform var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
+  [data-hover~="lift"]:hover { transform: translateY(var(--lift)); }
+  [data-hover~="zoom"] img { transition: transform var(--dur-slow) var(--ease-out); }
+  [data-hover~="zoom"]:hover img { transform: scale(var(--zoom)); }
+  [data-hover~="nudge"] svg:last-child { transition: transform var(--dur-fast) var(--ease); }
+  [data-hover~="nudge"]:hover svg:last-child { transform: translateX(0.25rem); }
+}
+[data-hover~="zoom"] :has(> img), [data-hover~="zoom"] picture { overflow: hidden; }
+
+/* ---- v2 behaviours (atelier.js; references/behaviours.md picks them) ---- */
+
+/* Infinite loop / marquee: <div class="loop" data-loop data-speed="32"><div class="loopTrack"> items </div></div>
+ * The viewport clips; the track is one flex row that JS translates. Items keep their own width. */
+.loop { overflow: hidden; position: relative; }
+.loopTrack { display: flex; gap: var(--gap-cards); width: max-content; will-change: transform; }
+.loopTrack > * { flex: none; }
+.loop[data-drag] { cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.loop[data-drag].isDragging { cursor: grabbing; }
+.loop[data-drag].isDragging * { pointer-events: none; }
+.loop img { -webkit-user-drag: none; }
+/* Fade the ends of a marquee (logos, chips) when the reference fades them. */
+.loopFade { -webkit-mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent); }
+
+/* The pause control atelier.js adds to self-moving content when the page has none: hidden
+ * until it gets keyboard focus. Style a visible [data-motion-toggle] when the design has room. */
+.motionToggle { position: absolute; z-index: 5; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.motionToggle::before { content: "Pause motion"; }
+.motionToggle[aria-pressed="true"]::before { content: "Play motion"; }
+.motionToggle:focus-visible { width: auto; height: auto; clip-path: none; margin: 0.5rem; padding: 0.5rem 0.75rem; border-radius: 999px; background: var(--color-bg); color: var(--color-text); font-size: var(--text-small); }
+
+/* Vertical ticker: <div class="ticker" data-ticker><ul class="tickerTrack"> items </ul></div>.
+ * The window clips (give it a height); the middle item is .isActive. */
+.ticker { overflow: hidden; position: relative; }
+.tickerTrack { display: grid; gap: var(--gap-ticker, 1rem); list-style: none; padding: 0; transition: transform 800ms var(--ease-out); will-change: transform; }
+
+/* Sequence (chat bubbles, steps): visible by default; hidden only while JS plays it in. */
+[data-sequence].isPlaying > * { opacity: 0; transform: translateY(0.5rem) scale(0.98); transition: opacity 400ms var(--ease-out), transform 500ms var(--ease-out); }
+[data-sequence].isPlaying > .isOn { opacity: 1; transform: none; }
+
+/* Count-up numbers keep their width while they count. */
+[data-count] { font-variant-numeric: tabular-nums; }
+
+/* Scrub: children read --p (0 -> 1). Default is the finished frame. */
+[data-scrub] > * { opacity: calc(0.22 + 0.78 * var(--p, 1)); transition: opacity 120ms linear; }
+
+/* Dropdown menu in the header. */
+[data-dropdown] { position: relative; }
+[data-dropdown] > [id] { position: absolute; top: calc(100% + 0.5rem); left: -0.75rem; min-width: 14rem; opacity: 0; visibility: hidden; transform: translateY(-0.25rem); transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), visibility 0s linear var(--dur-fast); }
+[data-dropdown].isOpen > [id] { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+[data-dropdown] > button[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+/* Header states. */
+[data-header] { transition: transform 300ms var(--ease-out), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+[data-header].isHidden { transform: translateY(-100%); }
+
+/* Tab autoplay progress: put <span class="tabBar"></span> inside each tab. */
+.tabBar { display: block; height: 2px; background: color-mix(in srgb, currentColor 15%, transparent); overflow: hidden; }
+.tabBar::after { content: ""; display: block; height: 100%; background: currentColor; transform: scaleX(0); transform-origin: left; }
+[role="tab"].isTiming .tabBar::after { animation: tabFill var(--tab-duration, 6s) linear forwards; }
+@keyframes tabFill { to { transform: scaleX(1); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
-  .reveal [data-reveal] { opacity: 1; transform: none; }
+  .reveal [data-reveal] { opacity: 1; transform: none; clip-path: none; }
 }
