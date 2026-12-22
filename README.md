@@ -21,16 +21,16 @@ Same image, same agent, one prompt each. The middle column had Atelier; the righ
 
 - **The workflow:** reads your project and the image, builds, checks, fixes, then reports. No invented logos, no gradient blobs where photos should be.
 - **`verify.mjs`:** checks the page at 8 screen sizes for sideways scrolling, broken images, tiny tap targets, broken menus and rows that should move but don't.
-- **`match.mjs`:** scores how close the build looks to your image, section by section, and names what differs most.
+- **`match.mjs`:** scores how close the build looks to your image, section by section, and names what differs most, down to off-size buttons and wrong words.
 - **`ref.mjs`:** reads the palette, accent colour, sections and design width from the image.
 - **Movement:** spots the loops, sliders and count-ups a still image only hints at, and builds them with full reduced-motion support.
 - **12 reference guides** and a base CSS and JS kit.
 
 ## Atelier Pro
 
-This planner landing page was built with Pro from one phone screenshot. It scored an 83% visual match at 1440px, with section heights within 1%.
+This landing page was built with Pro from a 236px-wide thumbnail, too small to read most of the text.
 
-<p align="center"><img src="brand/media/nura-compare.webp" alt="A planner landing page screenshot next to the page Atelier Pro built from it" width="100%"></p>
+<p align="center"><img src="brand/media/velora-compare.jpg" alt="A 236px screenshot, Claude without a skill, and Claude with Atelier Pro" width="100%"></p>
 
 Pro finds real photos, customer logos, icons and fonts, and credits each one. It also measures the image's real gaps, edges and type sizes, so headings come out as big as the design's.
 

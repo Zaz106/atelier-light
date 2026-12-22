@@ -18,7 +18,7 @@ Get Pro: https://www.agensi.io/skills/atelier-screenshot-to-website
 ## Install
 
 ```
-mkdir -p ~/.claude/skills && unzip atelier-lite-v2.1.1.zip -d ~/.claude/skills/
+mkdir -p ~/.claude/skills && unzip atelier-lite-v2.1.2.zip -d ~/.claude/skills/
 ```
 
 Claude.ai / Claude desktop: Settings > Capabilities > Skills > Upload skill, and choose the zip.

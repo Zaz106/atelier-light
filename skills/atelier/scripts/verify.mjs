@@ -13,10 +13,11 @@
  *   menu-WxH.png   the mobile menu opened, at the smallest size with a menu button
  * Behaviours (loops, tickers, autoplay tabs, count-ups, sequences) run once with motion on at the
  * widest size; --plan (default .atelier/page.plan.md) behaviour: lines must name attributes on the page.
+ * A cut-off row passes only if it is a known slider/loop or clicking its own arrows changes the cards.
  * Motion (motion.mjs): first screen visible at once, one reveal style, no overdone hovers or transitions.
  * With --ref, match.mjs scores each section's pixels against the reference and measures boxes:
  *   match-NN.png   reference | build close-ups of the weakest sections, differing cells tinted
- *   match.json     per-section scores, regions and box sizes
+ *   match.json     per-section scores, regions, box sizes and words
  * Exit 1 when any FAIL. Warnings don't fail the run but should be fixed or explained.
  */
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
@@ -38,6 +39,49 @@ const server = await serve(args.page);
 const url = server.url;
 const designW = parseInt(args["design-width"] || "1920", 10);
 const MATCH_WARN = parseInt(args["match-warn"] || "85", 10); // per-section visual match bar, % (15 lower for low-res refs)
+
+// A hand-written slider: find the controls of the cut-off box, click them for real (a covered or dead
+// arrow must not pass) and see whether an image or card in the box moved, faded or changed its picture.
+const sliders = new Map(); // box label -> what worked
+async function clickThrough(page, i) {
+  const names = await page.evaluate((i) => {
+    const box = document.querySelector(`[data-verify-cut="${i}"]`);
+    const seen = (e) => { const s = getComputedStyle(e), b = e.getBoundingClientRect(); return s.visibility !== "hidden" && s.display !== "none" && b.width > 0 && b.height > 0; };
+    const name = (e) => (e.getAttribute("aria-label") || e.title || e.textContent || "").trim().replace(/\s+/g, " ").slice(0, 30);
+    const hint = (e) => `${name(e)} ${e.getAttribute("class") || ""} ${e.id}`.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]/g, " ").toLowerCase();
+    const drives = (e) => { const t = document.getElementById(e.getAttribute("aria-controls") || ""); return !!t && (box.contains(t) || t.contains(box)); };
+    const rank = (e) => { const h = hint(e); return /\bnext\b|[›→»]/.test(h) ? 0 : /\bprev(ious)?\b|[‹←«]/.test(h) ? 1 : drives(e) ? 2 : /\b(arrow|slide|dot)s?\b/.test(h) ? 3 : 9; };
+    const scope = box.closest("section, article, [role=region]") || box.parentElement || box;
+    const list = [...new Set([...box.querySelectorAll("button, [role=button]"), ...scope.querySelectorAll("button, [role=button]")])]
+      .filter((e) => seen(e) && !e.disabled && e.getAttribute("aria-disabled") !== "true" && !(e.form && e.type === "submit") && rank(e) < 9)
+      .sort((a, b) => rank(a) - rank(b)).slice(0, 4);
+    list.forEach((e, k) => e.setAttribute("data-verify-ctl", `${i}-${k}`));
+    const things = [...new Set([...box.querySelectorAll("img, video, picture"), ...box.querySelectorAll(":scope > *, :scope > * > *")])];
+    (window.__cut ||= {})[i] = () => {
+      const b = box.getBoundingClientRect();
+      return things.map((e) => {
+        const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+        const shown = r.width >= 40 && r.height >= 40 && s.visibility !== "hidden" && +s.opacity > 0.05 && r.right > b.left && r.left < b.right && r.bottom > b.top && r.top < b.bottom;
+        return shown ? { x: r.left - b.left, y: r.top - b.top, o: +s.opacity, z: s.zIndex, src: (e.currentSrc || "") + s.backgroundImage } : null;
+      });
+    };
+    return list.map((e) => name(e) || e.className || "button");
+  }, i);
+  const look = () => page.evaluate((i) => window.__cut[i](), i);
+  const differs = (a, b) => a.some((p, j) => { const q = b[j]; return !p !== !q || (p && (Math.abs(p.x - q.x) > 8 || Math.abs(p.y - q.y) > 8 || Math.abs(p.o - q.o) > 0.2 || p.z !== q.z || p.src !== q.src)); });
+  const tried = [];
+  for (let k = 0; k < names.length; k++) {
+    tried.push(names[k]);
+    const before = await look();
+    // Moves on its own (autoplay)? Then it isn't frozen, and a change after a click proves nothing.
+    await page.waitForTimeout(400);
+    if (differs(before, await look())) return { self: true, tried };
+    if (!(await page.click(`[data-verify-ctl="${i}-${k}"]`, { timeout: 1500 }).then(() => true, () => false))) continue;
+    await page.waitForTimeout(700);
+    if (differs(before, await look())) return { moved: names[k], tried };
+  }
+  return { moved: null, tried };
+}
 
 const browser = await launch();
 const results = [];
@@ -205,6 +249,7 @@ for (const [w, h] of sizes) {
       const controls = wrap.querySelector("[data-prev], [data-next]");
       if (!controls && !e.hasAttribute("data-drag")) fails.push(`row overflows at ${w}px but has no drag or arrows: ${label(e)} (add data-drag and prev/next buttons)`);
     }
+    const cutRows = [];
     // 6b2. A still row that is cut off: cards clipped by an overflow-hidden box with nothing that
     //      moves them is the commonest miss (behaviours.md). A cut row is a carousel or a loop.
     for (const box of all) {
@@ -218,7 +263,8 @@ for (const [w, h] of sizes) {
         const r = k.getBoundingClientRect();
         return r.width >= 120 && r.height >= 120 && r.width < b.width * 0.95 && (r.right > b.right + 16 || r.left < b.left - 16);
       });
-      if (cut.length) fails.push(`cards cut off by ${label(box)} but nothing moves them: a cut row is a slider or a loop (references/behaviours.md): ${cut.slice(0, 2).map(label).join(", ")}`);
+      // Hand-written sliders have none of our attributes: remember the box, its arrows are clicked below.
+      if (cut.length) { box.setAttribute("data-verify-cut", cutRows.length); cutRows.push({ box: label(box), cards: cut.slice(0, 2).map(label).join(", ") }); }
     }
     // 6b3. Self-moving content must stand still in reduced motion (checked again after a wait below).
     // 6c. Placeholders and drawn stand-ins.
@@ -266,7 +312,7 @@ for (const [w, h] of sizes) {
     const unnamed = [...document.querySelectorAll("button, a[href]")].filter((e) => vis(e) && !e.textContent.trim() && !e.getAttribute("aria-label") && !e.querySelector("img[alt]:not([alt=''])") && !e.getAttribute("title"));
     if (unnamed.length) fails.push(`buttons/links without a name: ${unnamed.slice(0, 3).map(label).join(", ")}`);
     const menuBtn = [...document.querySelectorAll("header button[data-menu], header button[aria-expanded]")].find(vis);
-    return { fails: [...new Set(fails)], warns: [...new Set(warns)], height: document.documentElement.scrollHeight, hasMenu: !!menuBtn };
+    return { fails: [...new Set(fails)], warns: [...new Set(warns)], height: document.documentElement.scrollHeight, hasMenu: !!menuBtn, cutRows };
   }, { w, h, designW });
 
   // Reduced motion: loops and tickers must not move on their own.
@@ -292,6 +338,16 @@ for (const [w, h] of sizes) {
     await page.keyboard.press("Escape");
     await page.waitForTimeout(300);
     if ((await btn.getAttribute("aria-expanded")) === "true") r.warns.push("Escape doesn't close the menu");
+  }
+  // Cut-off rows: a slider only if clicking one of its controls changes what the box shows.
+  // Last, because it changes the page.
+  for (let i = 0; i < r.cutRows.length; i++) {
+    const { box, cards } = r.cutRows[i], got = await clickThrough(page, i);
+    if (got.self) sliders.set(box, `slider ${box}: moves on its own (arrows not tested)`);
+    else if (got.moved) sliders.set(box, `slider ${box}: "${got.moved}" changes the photo or card`);
+    else r.fails.push(got.tried.length
+      ? `the arrows of ${box} do nothing: clicked ${got.tried.map((t) => `"${t}"`).join(", ")} and the same cards stayed cut off: ${cards}`
+      : `cards cut off by ${box} but nothing moves them: a cut row is a slider or a loop (references/behaviours.md): ${cards}`);
   }
   r.fails.push(...[...new Set(errors)].slice(0, 5));
   results.push({ w, h, ...r });
@@ -377,6 +433,7 @@ const behaviour = [];
     for (const at of attrs) note(await page.evaluate((at) => !!document.querySelector(`[${at}]`), at), `plan names ${at}: on the page`);
     if (!attrs.length) behaviour.push("warn page.plan.md has no behaviour: lines naming data-… attributes (references/behaviours.md)");
   }
+  for (const line of sliders.values()) note(true, line);
   void count.scrubs;
   await ctx.close();
 }
@@ -410,9 +467,11 @@ writeFileSync(join(out, "contact.png"), fromDataUrl(contact));
 let compareLines = [];
 let matchSummary = null;
 if (args.ref && existsSync(args.ref)) {
-  // Compare at the size nearest the reference's design width (1920 by default).
+  // Compare at the reference's design width (1920 by default), whatever set was asked for: "quick" has
+  // no 1440, and 1024 against a 1440 design says nothing. With --sizes, at the nearest size given.
   const refW = parseInt(args["design-width"] || "1920", 10);
-  const shot = shots.reduce((a, b) => (Math.abs(b.w - refW) < Math.abs(a.w - refW) ? b : a));
+  const near = shots.reduce((a, b) => (Math.abs(b.w - refW) < Math.abs(a.w - refW) ? b : a));
+  const shot = args.sizes ? near : { w: refW, h: near.w === refW ? near.h : 900 };
   const ctx = await browser.newContext({ viewport: { width: shot.w, height: shot.h }, reducedMotion: "reduce" });
   const p = await ctx.newPage();
   await p.goto(url, { waitUntil: "networkidle" });
@@ -506,14 +565,15 @@ if (args.ref && existsSync(args.ref)) {
   }, { url: cmp.url, heat: m.heat, W: cmp.W, bh: cmp.bh });
   writeFileSync(join(out, "compare.png"), fromDataUrl(cmp.url));
   if (process.env.ATELIER_DEBUG) writeFileSync(join(out, "match-build.png"), matchBuf);
-  writeFileSync(join(out, "match.json"), JSON.stringify({ rows: m.rows, boxes: m.boxes, moving: m.moving }, null, 1));
+  writeFileSync(join(out, "match.json"), JSON.stringify({ rows: m.rows, boxes: m.boxes, words: m.words, moving: m.moving }, null, 1));
   m.crops.forEach((c, i) => writeFileSync(join(out, `match-${String(i + 1).padStart(2, "0")}.png`), fromDataUrl(c.url)));
   const offBoxes = m.boxes.filter((b) => b.w && (Math.abs(b.w / b.rw - 1) > 0.08 || Math.abs(b.h / b.rh - 1) > 0.08) && Math.max(Math.abs(b.w - b.rw), Math.abs(b.h - b.rh)) >= 4);
+  const wrongWords = m.words.filter((q) => q.wrong);
   const okBoxes = m.boxes.filter((b) => b.w).length;
   const scored = cmp.rows.filter((r) => r.match != null);
   const pageMatch = Math.round(scored.reduce((a, r) => a + r.match * r.buildH, 0) / Math.max(1, scored.reduce((a, r) => a + r.buildH, 0)));
   const lowSecs = scored.filter((r) => r.match < bar);
-  matchSummary = { moving: m.moving || [], pageMatch, offBoxes, okBoxes, crops: m.crops.length, rows: cmp.rows, bar, lowRes: m.lowRes, warnN: lowSecs.length + offBoxes.length };
+  matchSummary = { moving: m.moving || [], pageMatch, offBoxes, okBoxes, crops: m.crops.length, rows: cmp.rows, bar, lowRes: m.lowRes, wrongWords, wordCheck: m.wordCheck, wordN: m.words.length, warnN: lowSecs.length + offBoxes.length + wrongWords.length };
   compareLines = [
     `## Compare at ${shot.w}px vs reference`,
     `page height vs reference: x${cmp.heightRatio} ${Math.abs(cmp.heightRatio - 1) > 0.08 ? "WARN (sections too tall/short, see compare.png)" : "ok"}`,
@@ -531,7 +591,7 @@ if (args.ref && existsSync(args.ref)) {
     })(),
     "",
     "",
-    `Visual match: ${matchSummary.pageMatch}% for the page; the bar is ${matchSummary.bar}% per section${matchSummary.lowRes ? " (lowered: the reference is low-res, so text is mush in it)" : ""}. Match is pixel structure (SSIM on 16px cells, each may slide 2px, so height drift counts in the ratio column, not here). Photos are left out (stand-ins can't match); "photo" = too little else to score.`,
+    `Visual match: ${matchSummary.pageMatch}% for the page; the bar is ${matchSummary.bar}% per section${matchSummary.lowRes ? " (lowered: the reference is low-res, so text is mush in it)" : ""}. Match is pixel structure (SSIM on 16px cells, each may slide 2px, up to 8px on big type, so height drift counts in the ratio column, not here). Photos are left out (stand-ins can't match); "photo" = too little else to score.`,
     ...cmp.rows.filter((r) => r.match != null && r.match < matchSummary.bar && r.regions.length).flatMap((r) => [`- ${r.name} ${r.match}%: differs most at ${r.regions.map((g) => `${g.label || "?"} (x ${g.x}, y ${g.y} in the section, ${g.w}x${g.h})`).join("; ")}`]),
     ...(matchSummary.moving.length ? [`Moving rows lined up with the reference's frame before scoring: ${matchSummary.moving.map((v) => `${v.label} (${v.section}) slid ${v.dx}px`).join("; ")}.`] : []),
     ...(matchSummary.crops ? [`Close-ups of the ${matchSummary.crops} weakest section(s): match-01.png… (reference | build, differing cells tinted, off-size boxes outlined). Open them before changing code.`] : []),
@@ -539,6 +599,13 @@ if (args.ref && existsSync(args.ref)) {
     `### Boxes vs reference (${matchSummary.okBoxes} found in both, ${matchSummary.offBoxes.length} off by more than 8%${matchSummary.lowRes ? "; approximate, low-res reference" : ""})`,
     "Each box's edges found in the reference by the same scan as in the build. Size the box to the reference (padding, min-height), not the font.",
     ...(matchSummary.offBoxes.length ? ["| box | section | build | ref | x |", "|---|---|---|---|---|", ...matchSummary.offBoxes.slice(0, 12).map((b) => `| ${b.label} | ${b.section} | ${b.w}x${b.h} | ${b.bigger ? "≥" : ""}${b.axes.includes("w") ? b.rw : "?"}x${b.axes.includes("h") ? b.rh : "?"} | ${[b.axes.includes("w") ? `w x${(b.w / b.rw).toFixed(2)}` : "", b.axes.includes("h") ? `h x${(b.h / b.rh).toFixed(2)}` : "", b.dx ? `${b.dx > 0 ? "+" : ""}${b.dx}px across` : ""].filter(Boolean).join(", ")} |`)] : ["All boxes found in the reference are within 8% of its size."]),
+    "",
+    `### Words vs reference`,
+    ...(matchSummary.wordCheck === "low-res" ? ["Not checked: the reference is too low-res to read words in. Compare the copy by eye."]
+      : matchSummary.wordCheck === "none" ? ["Not checked: no words clear of photos and moving rows."]
+      : matchSummary.wordCheck === "unclear" ? ["Not checked: too little of the text lines up. Fix the font, sizes or layout above first."]
+      : [`${matchSummary.wordN} words checked (3+ letters, not on photos or in moving rows), ${matchSummary.wrongWords.length} look different in the reference. Short or similar words (meets/makes) can slip through.`,
+        ...(matchSummary.wrongWords.length ? ["Read each one in the reference: a different word, a typo, or type in another size or font.", ...matchSummary.wrongWords.slice(0, 15).map((q) => `- warn "${q.text}" in ${q.section} (x ${q.x}, y ${q.y} in the section, ${q.size}px)`), ...(matchSummary.wrongWords.length > 15 ? [`- (+${matchSummary.wrongWords.length - 15}): that many is usually the font, not the copy`] : [])] : [])]),
   ];
 }
 await browser.close();
@@ -552,7 +619,7 @@ const draftLines = draftN ? [`Draft copy: ${draftN} element(s) marked data-copy=
 const report = [
   `# verify ${args.page}`,
   `${failN ? "FAIL" : "PASS"}: ${failN} fail, ${warnN} warn across ${results.length} sizes. Look at contact.png${args.ref ? " and compare.png" : ""}.`,
-  ...(matchSummary ? [`Visual match ${matchSummary.pageMatch}%: ${matchSummary.warnN ? `${matchSummary.warnN} section(s)/box(es) below the bar, see "Compare" below and match-NN.png` : "every section at the bar, every box within 8%"}.`] : []),
+  ...(matchSummary ? [`Visual match ${matchSummary.pageMatch}%: ${matchSummary.warnN ? `${matchSummary.warnN} section(s)/box(es)/word(s) off, see "Compare" below and match-NN.png` : `every section at the bar, every box within 8%${matchSummary.wordCheck === "ok" ? ", every checked word reads right" : ""}`}.`] : []),
   "",
   ...results.flatMap((r) => (r.fails.length || r.warns.length) ? [`## ${r.w}x${r.h} (${r.height}px tall)`, ...r.fails.map((f) => `- FAIL ${f}`), ...r.warns.map((x) => `- warn ${x}`), ""] : [`## ${r.w}x${r.h} ok`]),
   "",
